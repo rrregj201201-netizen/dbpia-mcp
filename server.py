@@ -67,5 +67,9 @@ def mark_paper(paper: str, status: Literal["read", "not_interested"]) -> dict:
     return store.mark_paper(paper, status)
 
 
-if __name__ == "__main__":
+def main():
     mcp.run()
+
+
+if __name__ == "__main__":
+    main()

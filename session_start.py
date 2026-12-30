@@ -17,5 +17,9 @@ def build():
     }
 
 
-if __name__ == "__main__":
+def main():
     print(json.dumps(build()))
+
+
+if __name__ == "__main__":
+    main()

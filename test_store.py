@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
 os.environ["DBPIA_MCP_DATA"] = str(Path(TMP.name) / "data")
@@ -89,11 +90,32 @@ class StoreTest(unittest.TestCase):
 
     def test_keywords_work_without_history(self):
         self.history.unlink()
+        self.assertIn("warnings", store.get_interests())
         store.update_keywords(add=["  토픽  모델링 ", "LDA", "lda", " "])
         got = store.get_interests(limit=1)
         self.assertEqual(got["keywords"], ["토픽 모델링", "LDA"])
         self.assertNotIn("viewed_papers", got)
+        self.assertNotIn("warnings", got)
         self.assertEqual(store.update_keywords(remove=["lda"]), {"keywords": ["토픽 모델링"]})
+
+    def test_history_can_be_turned_off(self):
+        with mock.patch.object(store, "USE_HISTORY", False), \
+                mock.patch.object(store, "read_history") as read:
+            self.assertEqual(store.get_interests(), {})
+            store.filter_unread([{"title": "새 논문", "url": DETAIL + "NODE333"}])
+            read.assert_not_called()
+
+    def test_default_paths(self):
+        home = Path("/home/me")
+        data, browsers = store.default_paths("win32", {"LOCALAPPDATA": "/local"}, home)
+        self.assertEqual(data, Path("/local/dbpia-mcp"))
+        self.assertEqual(browsers[0], Path("/local/Google/Chrome/User Data"))
+        data, browsers = store.default_paths("darwin", {}, home)
+        self.assertEqual(data, home / "Library/Application Support/dbpia-mcp")
+        self.assertIn(home / "Library/Application Support/Microsoft Edge", browsers)
+        data, browsers = store.default_paths("linux", {}, home)
+        self.assertEqual(data, home / ".local/share/dbpia-mcp")
+        self.assertIn(home / ".config/google-chrome", browsers)
 
     def test_mark(self):
         store.mark_paper(DETAIL + "NODE555", "not_interested")

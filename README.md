@@ -10,9 +10,55 @@
 
 ## 설치
 
-    python -m venv .venv
-    .venv\Scripts\python -m pip install -r requirements.txt
-    .venv\Scripts\python -m unittest
+[uv](https://docs.astral.sh/uv/)와 git이 필요합니다. Windows, macOS, Linux에서 같은 명령을 씁니다.
+
+    claude mcp add --scope user dbpia -- uvx --from git+https://github.com/rrregj201201-netizen/dbpia-mcp dbpia-mcp
+
+Claude Code를 켤 때마다 추천받으려면 `~/.claude/settings.json`에 훅을 추가합니다.
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx --from git+https://github.com/rrregj201201-netizen/dbpia-mcp dbpia-mcp-hook",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## 설정
+
+모두 선택 사항이며 환경변수로 지정합니다. MCP에는 `claude mcp add`의 `--env 이름=값`으로 넘깁니다.
+
+| 환경변수 | 역할 | 기본값 |
+|---|---|---|
+| `DBPIA_MCP_HISTORY` | `off`면 브라우저 기록을 읽지 않음 | `on` |
+| `DBPIA_MCP_DATA` | 데이터 폴더 | 아래 표 |
+| `DBPIA_MCP_BROWSERS` | 브라우저 프로필 상위 폴더. 여러 개면 Windows는 `;`, 그 외는 `:`로 구분 | Chrome, Edge (Linux는 Chromium 포함) |
+
+기록을 끄면 읽은 논문이 자동으로 걸러지지 않습니다. "이 논문 읽었어"라고 말하면 표시됩니다.
+
+| 운영체제 | 기본 데이터 폴더 |
+|---|---|
+| Windows | `%LOCALAPPDATA%\dbpia-mcp` |
+| macOS | `~/Library/Application Support/dbpia-mcp` |
+| Linux | `~/.local/share/dbpia-mcp` |
+
+## 개발
+
+가상환경을 켠 뒤 실행합니다.
+
+    python -m pip install -e .
+    python -m unittest
 
 ## 관심 키워드
 
@@ -24,7 +70,8 @@
 ## 개인정보
 
 - Chrome/Edge 기록에서 `dbpia.co.kr` 주소만 읽으며 원본은 수정하지 않습니다.
-- 데이터는 `%LOCALAPPDATA%\dbpia-mcp\dbpia.db`에 저장됩니다. 이 폴더를 지우면 초기화됩니다.
+- 데이터는 이 기기의 데이터 폴더 안 `dbpia.db`에만 저장됩니다. 이 폴더를 지우면 초기화됩니다.
+- `DBPIA_MCP_HISTORY=off`로 브라우저 기록 읽기를 끌 수 있습니다.
 - 관심 키워드는 Claude와 웹 검색으로 전송됩니다.
 
 ## 토큰 절약

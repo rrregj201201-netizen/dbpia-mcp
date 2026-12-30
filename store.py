@@ -2,23 +2,37 @@
 import os
 import re
 import sqlite3
+import sys
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home()))
-DATA_DIR = Path(os.environ.get("DBPIA_MCP_DATA", LOCAL / "dbpia-mcp"))
+
+def default_paths(platform, env, home):
+    """운영체제별 기본 (데이터 폴더, 브라우저 프로필 상위 폴더 목록)."""
+    if platform == "win32":
+        base = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
+        data, browsers = base, ["Google/Chrome/User Data", "Microsoft/Edge/User Data"]
+    elif platform == "darwin":
+        base = home / "Library/Application Support"
+        data, browsers = base, ["Google/Chrome", "Microsoft Edge"]
+    else:
+        base = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+        data = Path(env.get("XDG_DATA_HOME") or home / ".local/share")
+        browsers = ["google-chrome", "chromium", "microsoft-edge"]
+    return data / "dbpia-mcp", [base / b for b in browsers]
+
+
+_data, _browsers = default_paths(sys.platform, os.environ, Path.home())
+DATA_DIR = Path(os.environ.get("DBPIA_MCP_DATA") or _data)
 BROWSER_ROOTS = [
-    Path(p)
-    for p in os.environ.get(
-        "DBPIA_MCP_BROWSERS",
-        os.pathsep.join(
-            [str(LOCAL / "Google/Chrome/User Data"), str(LOCAL / "Microsoft/Edge/User Data")]
-        ),
-    ).split(os.pathsep)
-]
+    Path(p) for p in os.environ.get("DBPIA_MCP_BROWSERS", "").split(os.pathsep) if p
+] or _browsers
+# 끄면 브라우저 기록을 읽지 않는다. 이미 모아 둔 기록은 그대로 쓴다.
+USE_HISTORY = os.environ.get("DBPIA_MCP_HISTORY", "on").strip().lower() not in (
+    "off", "0", "false", "no")
 STATUSES = ("read", "not_interested")
 CANDIDATE_DAYS = 14  # 남은 후보를 재사용하는 기간
 
@@ -116,10 +130,10 @@ def read_history(path):
 
 def sync_history():
     """새 DBpia 기록을 자체 DB에 누적한다. 읽지 못한 프로필은 경고로 돌려준다."""
+    if not USE_HISTORY:
+        return []
     warnings, rows = [], []
     files = [f for root in BROWSER_ROOTS for f in sorted(root.glob("*/History"))]
-    if not files:
-        warnings.append("Chrome/Edge 방문 기록 파일을 찾지 못했습니다.")
     for path in files:
         try:
             rows += read_history(path)
@@ -130,6 +144,9 @@ def sync_history():
         visits = max(visits, excluded.visits), last_seen = max(last_seen, excluded.last_seen)
     """
     with connect() as con:
+        # 키워드만으로도 추천할 수 있으므로, 키워드가 있으면 기록이 없어도 알리지 않는다.
+        if not files and not _keywords(con):
+            warnings.append("Chrome/Edge 방문 기록 파일을 찾지 못했습니다.")
         for url, title, visits, seen in rows:
             seen = chrome_time(seen)
             if node := node_id_of(url):

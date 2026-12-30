@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dbpia-mcp"
+version = "0.1.0"
+description = "관심 키워드와 DBpia 방문 기록으로 논문을 추천하는 MCP 서버"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.4,<3", "typing_extensions"]
+
+[project.scripts]
+dbpia-mcp = "server:main"
+dbpia-mcp-hook = "session_start:main"
+
+[tool.setuptools]
+py-modules = ["server", "session_start", "store"]
