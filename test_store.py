@@ -62,18 +62,13 @@ class StoreTest(unittest.TestCase):
         self.assertEqual([p["node_id"] for p in got["unread"]], ["NODE333"])
         self.assertEqual(len(got["excluded"]), 4)
 
-    def test_daily_flow(self):
-        self.assertIn("hookSpecificOutput", session_start.build())
+    def test_every_start_requests_new_papers(self):
         paper = {"title": "새 논문", "url": DETAIL + "NODE333", "reason": "비슷한 주제"}
         self.assertEqual(store.save_recommendations([paper])["saved"], ["새 논문"])
-        shown = session_start.build()
-        self.assertNotIn("hookSpecificOutput", shown)
-        self.assertIn("NODE333", shown["systemMessage"])
+        self.assertIn("hookSpecificOutput", session_start.build())
+        # 이미 추천한 논문은 다시 나오지 않는다.
+        self.assertEqual(store.filter_unread([paper])["unread"], [])
         self.assertEqual(store.save_recommendations([paper])["saved"], [])
-
-    def test_empty_day_does_not_repeat(self):
-        store.save_recommendations([])
-        self.assertEqual(session_start.build(), {})
 
     def test_mark(self):
         store.mark_paper(DETAIL + "NODE555", "not_interested")

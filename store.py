@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS recommendations (
     node_id TEXT PRIMARY KEY, title TEXT, url TEXT, reason TEXT, day TEXT);
 CREATE TABLE IF NOT EXISTS marks (
     node_id TEXT PRIMARY KEY, title TEXT, status TEXT, marked_at TEXT);
-CREATE TABLE IF NOT EXISTS runs (day TEXT PRIMARY KEY);
 """
 
 
@@ -209,8 +208,6 @@ def save_recommendations(papers):
                 "INSERT INTO recommendations VALUES (?,?,?,?,?)",
                 (p["node_id"], p["title"], p["url"], p["reason"], today),
             )
-        # 추천할 논문이 없던 날도 기록해 같은 날 반복 실행을 막는다.
-        con.execute("INSERT OR IGNORE INTO runs VALUES (?)", (today,))
     return {"saved": [p["title"] for p in unread], "excluded": excluded}
 
 
@@ -232,14 +229,3 @@ def mark_paper(paper, status):
             (node, title, status, datetime.now().isoformat(timespec="seconds")),
         )
     return {"node_id": node, "title": title, "status": status}
-
-
-def today_state():
-    """(오늘 추천을 끝냈는지, 오늘 추천한 논문 목록)"""
-    today = date.today().isoformat()
-    with connect() as con:
-        done = con.execute("SELECT 1 FROM runs WHERE day = ?", (today,)).fetchone()
-        papers = con.execute(
-            "SELECT title, url, reason FROM recommendations WHERE day = ?", (today,)
-        ).fetchall()
-    return bool(done), [dict(p) for p in papers]
