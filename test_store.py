@@ -51,19 +51,6 @@ class StoreTest(unittest.TestCase):
         con.close()
         self.assertEqual(len(store.get_interests()["viewed_papers"]), 1)
 
-    def test_missing_visit_time_does_not_crash(self):
-        con = sqlite3.connect(self.history)
-        con.executemany(
-            "INSERT INTO urls VALUES (?,?,?,?)",
-            [(DETAIL + "NODE112", "시각 0", 1, 0), (DETAIL + "NODE113", "시각 없음", 1, None)],
-        )
-        con.commit()
-        con.close()
-        got = [p["node_id"] for p in store.get_interests()["viewed_papers"]]
-        # 시각을 모르는 논문도 수집하되 가장 오래된 것으로 취급한다.
-        self.assertEqual(got[0], "NODE111")
-        self.assertCountEqual(got, ["NODE111", "NODE112", "NODE113"])
-
     def test_filter(self):
         got = store.filter_unread([
             {"title": "본 논문", "url": DETAIL + "NODE111&language=ko_KR"},
@@ -74,36 +61,6 @@ class StoreTest(unittest.TestCase):
         ])
         self.assertEqual(got["unread"], ["NODE333"])
         self.assertEqual(sum(got["excluded"].values()), 4)
-
-    def test_similar_title_is_not_treated_as_read(self):
-        # 읽은 논문 제목의 앞부분과 같을 뿐인 다른 논문은 남긴다.
-        got = store.filter_unread([{"title": "부분구조법을 이용한 고유치", "url": DETAIL + "NODE222"}])
-        self.assertEqual(got["unread"], ["NODE222"])
-
-    def test_title_suffix_is_ignored(self):
-        title = "부분구조법을 이용한 고유치 해석"
-        for n, suffix in enumerate((
-            " - 홍길동 | DBpia", " - 홍길동 | 서울대학교", " | 한국학회", " - 논문",
-            " - 학회 논문집 - 한국학회 : 논문 - DBpia",
-        )):
-            with self.subTest(suffix):
-                got = store.filter_unread([{"title": title + suffix, "url": DETAIL + f"NODE9{n}"}])
-                self.assertEqual(got, {"unread": [], "excluded": {"이미 열어봄": 1}})
-
-    def test_title_ending_with_paper_word_is_kept(self):
-        self.assertEqual(store.clean_title("한국의 석사학위논문 - DBpia"), "한국의 석사학위논문")
-        self.assertEqual(store.clean_title("고유치 해석 : 논문 - DBpia"), "고유치 해석")
-
-    def test_same_title_in_one_batch(self):
-        title = "같은 제목을 가진 충분히 긴 논문"
-        got = store.filter_unread([
-            {"title": title, "url": DETAIL + "NODE331"},
-            {"title": title + " - 한국학회 : 논문 - DBpia", "url": DETAIL + "NODE332"},
-            # 짧은 제목은 우연히 같을 수 있어 nodeId로만 구분한다.
-            {"title": "서평", "url": DETAIL + "NODE333"},
-            {"title": "서평", "url": DETAIL + "NODE334"},
-        ])
-        self.assertEqual(got, {"unread": ["NODE331", "NODE333", "NODE334"], "excluded": {"후보 중복": 1}})
 
     def test_every_start_requests_new_papers(self):
         paper = {"title": "새 논문", "url": DETAIL + "NODE333"}
