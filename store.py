@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS marks (
     node_id TEXT PRIMARY KEY, title TEXT, status TEXT, marked_at TEXT);
 CREATE TABLE IF NOT EXISTS candidates (
     node_id TEXT PRIMARY KEY, title TEXT, url TEXT, day TEXT);
+CREATE TABLE IF NOT EXISTS keywords (
+    keyword TEXT PRIMARY KEY COLLATE NOCASE, added_at TEXT);
 """
 
 
@@ -157,6 +159,24 @@ def _saved_candidates(con):
     return unread
 
 
+def _keywords(con):
+    return [r["keyword"] for r in con.execute("SELECT keyword FROM keywords ORDER BY rowid")]
+
+
+def update_keywords(add=(), remove=()):
+    """관심 키워드를 등록하거나 지우고, 현재 목록을 돌려준다."""
+    def clean(words):
+        return [w for w in (" ".join(word.split()) for word in words) if w]
+
+    now = datetime.now().isoformat(timespec="seconds")
+    with connect() as con:
+        con.executemany("DELETE FROM keywords WHERE keyword = ?", [(w,) for w in clean(remove)])
+        con.executemany(
+            "INSERT OR IGNORE INTO keywords VALUES (?,?)", [(w, now) for w in clean(add)]
+        )
+        return {"keywords": _keywords(con)}
+
+
 def get_interests(limit=10):
     warnings = sync_history()
     with connect() as con:
@@ -164,6 +184,8 @@ def get_interests(limit=10):
             return [dict(r) for r in con.execute(sql, (limit,))]
 
         result = {
+            # 직접 등록한 키워드는 limit과 관계없이 모두 보낸다.
+            "keywords": _keywords(con),
             "searches": [r["query"] for r in fetch(
                 "SELECT query FROM searches ORDER BY last_seen DESC LIMIT ?"
             )],

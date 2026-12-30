@@ -20,9 +20,12 @@ class Recommendation(TypedDict):
 mcp = MCPServer(
     "dbpia",
     instructions=(
-        "사용자의 DBpia 방문 기록으로 아직 읽지 않았을 논문을 최대 3편 추천한다. "
+        "사용자가 등록한 관심 키워드와 DBpia 방문 기록으로 아직 읽지 않았을 논문을 최대 3편 추천한다. "
         "1) get_interests로 관심사와 지난 검색에서 남은 candidates를 받는다. "
-        "관심사가 없으면 관심 키워드를 물어보고 멈춘다. "
+        "keywords는 사용자가 직접 등록한 관심사이므로 방문 기록보다 우선하고, "
+        "방문 기록이 없어도 keywords만으로 추천한다. "
+        "keywords, searches, viewed_papers가 모두 없으면 관심 키워드를 물어보고 멈춘다. "
+        "사용자가 관심 키워드를 알려주면 update_keywords로 저장한다. "
         "2) 관심사에 맞는 candidates가 3편 이상이면 검색하지 않고 4)로 간다. "
         "3) 부족하면 WebSearch를 allowed_domains=[\"dbpia.co.kr\"]로 1회, 그래도 부족할 때만 "
         "1회 더(최대 2회) 실행하고, 관심사와 맞는 논문만 filter_unread에 넣는다. "
@@ -36,8 +39,14 @@ mcp = MCPServer(
 
 @mcp.tool()
 def get_interests(limit: int = 10) -> dict:
-    """최근 DBpia 검색어, 열어본 논문, '관심 없음' 논문, 아직 추천하지 않은 후보를 가져온다. 빈 항목은 생략된다."""
+    """등록한 관심 키워드, 최근 DBpia 검색어, 열어본 논문, '관심 없음' 논문, 아직 추천하지 않은 후보를 가져온다. 빈 항목은 생략된다."""
     return store.get_interests(max(1, min(limit, 100)))
+
+
+@mcp.tool()
+def update_keywords(add: list[str] | None = None, remove: list[str] | None = None) -> dict:
+    """사용자가 직접 말한 관심 키워드를 등록(add)하거나 지우고(remove) 현재 목록을 돌려준다. 추측한 키워드는 넣지 않는다."""
+    return store.update_keywords(add or [], remove or [])
 
 
 @mcp.tool()

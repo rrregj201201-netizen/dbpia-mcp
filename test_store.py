@@ -87,6 +87,14 @@ class StoreTest(unittest.TestCase):
             store.get_interests()["candidates"], [{"node_id": "NODE334", "title": "후보 334"}]
         )
 
+    def test_keywords_work_without_history(self):
+        self.history.unlink()
+        store.update_keywords(add=["  토픽  모델링 ", "LDA", "lda", " "])
+        got = store.get_interests(limit=1)
+        self.assertEqual(got["keywords"], ["토픽 모델링", "LDA"])
+        self.assertNotIn("viewed_papers", got)
+        self.assertEqual(store.update_keywords(remove=["lda"]), {"keywords": ["토픽 모델링"]})
+
     def test_mark(self):
         store.mark_paper(DETAIL + "NODE555", "not_interested")
         got = store.filter_unread([{"title": "표시함", "url": DETAIL + "NODE555"}])

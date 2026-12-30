@@ -1,10 +1,10 @@
 # dbpia-mcp
 
-내 DBpia 방문 기록을 바탕으로, 비슷하지만 아직 읽지 않았을 논문을 Claude Code를 켤 때마다 새로 추천하게 하는 MCP 서버입니다. DBpia API 키가 필요 없습니다.
+직접 등록한 관심 키워드와 내 DBpia 방문 기록을 바탕으로, 비슷하지만 아직 읽지 않았을 논문을 Claude Code를 켤 때마다 새로 추천하게 하는 MCP 서버입니다. DBpia API 키가 필요 없습니다.
 
 | 구성 | 역할 |
 |---|---|
-| `server.py` | MCP 도구: `get_interests`, `filter_unread`, `save_recommendations`, `mark_paper` |
+| `server.py` | MCP 도구: `get_interests`, `update_keywords`, `filter_unread`, `save_recommendations`, `mark_paper` |
 | `session_start.py` | Claude Code를 켤 때 추천을 요청하는 훅 |
 | `store.py` | 방문 기록 읽기와 저장 |
 
@@ -13,6 +13,13 @@
     python -m venv .venv
     .venv\Scripts\python -m pip install -r requirements.txt
     .venv\Scripts\python -m unittest
+
+## 관심 키워드
+
+방문 기록이 없어도 키워드만 등록하면 추천받을 수 있습니다. Claude에게 말하면 됩니다.
+
+- 등록: "관심 키워드에 토픽모델링 추가해줘"
+- 삭제: "관심 키워드에서 토픽모델링 빼줘"
 
 ## 개인정보
 
