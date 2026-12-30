@@ -39,9 +39,9 @@ class StoreTest(unittest.TestCase):
 
     def test_only_dbpia_is_collected(self):
         got = store.get_interests()
-        self.assertEqual([s["query"] for s in got["searches"]], ["고유치"])
+        self.assertEqual(got["searches"], ["고유치"])
         self.assertEqual([p["node_id"] for p in got["viewed_papers"]], ["NODE111"])
-        self.assertEqual(got["warnings"], [])
+        self.assertNotIn("warnings", got)
 
     def test_history_survives_browser_deletion(self):
         store.sync_history()
@@ -59,16 +59,33 @@ class StoreTest(unittest.TestCase):
             {"title": "새 논문", "url": DETAIL + "NODE333"},
             {"title": "가짜", "url": "https://dbpia.co.kr.evil.com/journal/detail?nodeId=NODE4"},
         ])
-        self.assertEqual([p["node_id"] for p in got["unread"]], ["NODE333"])
-        self.assertEqual(len(got["excluded"]), 4)
+        self.assertEqual(got["unread"], ["NODE333"])
+        self.assertEqual(sum(got["excluded"].values()), 4)
 
     def test_every_start_requests_new_papers(self):
-        paper = {"title": "새 논문", "url": DETAIL + "NODE333", "reason": "비슷한 주제"}
-        self.assertEqual(store.save_recommendations([paper])["saved"], ["새 논문"])
+        paper = {"title": "새 논문", "url": DETAIL + "NODE333"}
+        pick = {"node_id": "NODE333", "reason": "비슷한 주제"}
+        # 후보로 저장되지 않은 논문은 추천할 수 없다.
+        self.assertEqual(store.save_recommendations([pick]), {"saved": [], "not_saved": ["NODE333"]})
+        store.filter_unread([paper])
+        self.assertEqual(store.save_recommendations([pick]), {"saved": [paper]})
         self.assertIn("hookSpecificOutput", session_start.build())
         # 이미 추천한 논문은 다시 나오지 않는다.
         self.assertEqual(store.filter_unread([paper])["unread"], [])
-        self.assertEqual(store.save_recommendations([paper])["saved"], [])
+        self.assertEqual(store.save_recommendations([pick])["saved"], [])
+
+    def test_leftover_candidates_are_reused(self):
+        store.filter_unread([
+            {"title": f"후보 {n}", "url": DETAIL + f"NODE{n}"} for n in (331, 332, 333, 334)
+        ])
+        store.save_recommendations([{"node_id": "NODE331", "reason": "추천"}])
+        store.mark_paper("NODE332", "read")
+        with store.connect() as con:
+            con.execute("UPDATE candidates SET day = '2000-01-01' WHERE node_id = 'NODE333'")
+        # 추천함, 읽음, 기한 지남을 빼고 하나만 남는다.
+        self.assertEqual(
+            store.get_interests()["candidates"], [{"node_id": "NODE334", "title": "후보 334"}]
+        )
 
     def test_mark(self):
         store.mark_paper(DETAIL + "NODE555", "not_interested")

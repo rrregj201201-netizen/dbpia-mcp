@@ -2,6 +2,7 @@
 import os
 import re
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ BROWSER_ROOTS = [
     ).split(os.pathsep)
 ]
 STATUSES = ("read", "not_interested")
+CANDIDATE_DAYS = 14  # 남은 후보를 재사용하는 기간
 
 # 다른 사이트의 기록은 가져오지 않도록 SQL 단계에서 DBpia 주소만 고른다.
 HISTORY_SQL = """
@@ -36,6 +38,8 @@ CREATE TABLE IF NOT EXISTS recommendations (
     node_id TEXT PRIMARY KEY, title TEXT, url TEXT, reason TEXT, day TEXT);
 CREATE TABLE IF NOT EXISTS marks (
     node_id TEXT PRIMARY KEY, title TEXT, status TEXT, marked_at TEXT);
+CREATE TABLE IF NOT EXISTS candidates (
+    node_id TEXT PRIMARY KEY, title TEXT, url TEXT, day TEXT);
 """
 
 
@@ -138,26 +142,46 @@ def sync_history():
     return warnings
 
 
-def get_interests(limit=20):
+def _saved_candidates(con):
+    """기한이 지났거나 그 사이 읽은 후보를 지우고, 남은 후보를 최신순으로 돌려준다."""
+    oldest = (date.today() - timedelta(days=CANDIDATE_DAYS)).isoformat()
+    con.execute("DELETE FROM candidates WHERE day < ?", (oldest,))
+    rows = con.execute("SELECT node_id, title, url FROM candidates ORDER BY day DESC, rowid")
+    rows = [dict(r) for r in rows]
+    unread, _ = _split_unread(con, rows)
+    keep = {p["node_id"] for p in unread}
+    con.executemany(
+        "DELETE FROM candidates WHERE node_id = ?",
+        [(r["node_id"],) for r in rows if r["node_id"] not in keep],
+    )
+    return unread
+
+
+def get_interests(limit=10):
     warnings = sync_history()
     with connect() as con:
         def fetch(sql):
             return [dict(r) for r in con.execute(sql, (limit,))]
 
-        return {
-            "searches": fetch(
-                "SELECT query, visits, last_seen FROM searches ORDER BY last_seen DESC LIMIT ?"
-            ),
+        result = {
+            "searches": [r["query"] for r in fetch(
+                "SELECT query FROM searches ORDER BY last_seen DESC LIMIT ?"
+            )],
             "viewed_papers": fetch(
-                "SELECT node_id, title, visits, last_seen FROM papers "
-                "ORDER BY last_seen DESC LIMIT ?"
+                "SELECT node_id, title FROM papers ORDER BY last_seen DESC LIMIT ?"
             ),
-            "not_interested": fetch(
-                "SELECT node_id, title FROM marks WHERE status = 'not_interested' "
+            "not_interested": [r["title"] for r in fetch(
+                "SELECT title FROM marks WHERE status = 'not_interested' AND title != '' "
                 "ORDER BY marked_at DESC LIMIT ?"
-            ),
-            "warnings": warnings,
+            )],
+            "candidates": [
+                {"node_id": p["node_id"], "title": p["title"]}
+                for p in _saved_candidates(con)[:limit]
+            ],
         }
+    # 대화에 남는 토큰을 줄이려고 빈 항목은 보내지 않는다.
+    result["warnings"] = warnings
+    return {k: v for k, v in result.items() if v}
 
 
 def _split_unread(con, candidates):
@@ -193,22 +217,43 @@ def _split_unread(con, candidates):
 
 
 def filter_unread(candidates):
+    """안 읽은 후보를 저장하고 node_id만 돌려준다. 제목과 주소는 호출한 쪽이 이미 안다."""
     warnings = sync_history()
+    today = date.today().isoformat()
     with connect() as con:
         unread, excluded = _split_unread(con, candidates)
-    return {"unread": unread, "excluded": excluded, "warnings": warnings}
+        con.executemany(
+            "INSERT OR REPLACE INTO candidates VALUES (?,?,?,?)",
+            [(p["node_id"], p["title"], p["url"], today) for p in unread],
+        )
+    result = {"unread": [p["node_id"] for p in unread]}
+    if excluded:
+        result["excluded"] = dict(Counter(e["reason"] for e in excluded))
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def save_recommendations(papers):
+    """저장된 후보를 node_id로 찾아 추천 이력으로 옮기고, 보여줄 제목과 주소를 돌려준다."""
     today = date.today().isoformat()
+    saved, not_saved = [], []
     with connect() as con:
-        unread, excluded = _split_unread(con, papers)
-        for p in unread:
+        for p in papers:
+            node = p["node_id"].strip().upper()
+            row = con.execute(
+                "SELECT title, url FROM candidates WHERE node_id = ?", (node,)
+            ).fetchone()
+            if not row or not _split_unread(con, [dict(row)])[0]:
+                not_saved.append(node)
+                continue
             con.execute(
                 "INSERT INTO recommendations VALUES (?,?,?,?,?)",
-                (p["node_id"], p["title"], p["url"], p["reason"], today),
+                (node, row["title"], row["url"], p["reason"], today),
             )
-    return {"saved": [p["title"] for p in unread], "excluded": excluded}
+            con.execute("DELETE FROM candidates WHERE node_id = ?", (node,))
+            saved.append(dict(row))
+    return {"saved": saved, "not_saved": not_saved} if not_saved else {"saved": saved}
 
 
 def mark_paper(paper, status):
