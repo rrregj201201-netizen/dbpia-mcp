@@ -90,11 +90,15 @@ def query_of(url):
 
 def clean_title(title):
     title = re.sub(r"\s*[-|:]\s*DBpia\s*$", "", title or "", flags=re.I)
-    return re.sub(r"\s*[-|:]?\s*논문\s*$", "", title).strip()
+    return re.sub(r"\s*[-|:]\s*논문\s*$", "", title).strip()
 
 
 def title_key(title):
-    return re.sub(r"[\W_]+", "", clean_title(title)).lower()
+    """같은 논문인지 비교할 본제목. 짧은 제목은 우연히 겹칠 수 있어 빈 값을 돌려준다."""
+    # 본제목 뒤에 " - 저자 | 학회"가 붙는다. 앞뒤에 공백이 없는 하이픈은 제목의 일부로 본다.
+    main = re.split(r"\s+[-–—|]\s+", clean_title(title), maxsplit=1)[0]
+    key = re.sub(r"[\W_]+", "", main).lower()
+    return key if len(key) >= 10 else ""
 
 
 def chrome_time(value):
@@ -188,33 +192,36 @@ def get_interests(limit=10):
 
 
 def _split_unread(con, candidates):
-    known = {}
+    known, known_titles = {}, {}
     for table, reason in (
         ("recommendations", "이미 추천함"),
         ("papers", "이미 열어봄"),
         ("marks", "읽음/관심 없음 표시"),
     ):
         for row in con.execute(f"SELECT node_id, title FROM {table}"):
-            known[row["node_id"]] = (title_key(row["title"]), reason)
+            known[row["node_id"]] = reason
+            if key := title_key(row["title"]):
+                known_titles[key] = reason
 
-    unread, excluded, seen = [], [], set()
+    unread, excluded, seen, seen_titles = [], [], set(), set()
     for item in candidates:
         node = node_id_of(item["url"])
         key = title_key(item["title"])
         reason = None
         if not node:
             reason = "DBpia 논문 상세 주소가 아님"
-        elif node in seen:
+        elif node in seen or key in seen_titles:
             reason = "후보 중복"
         elif node in known:
-            reason = known[node][1]
-        elif len(key) >= 10:
-            # 방문 기록 제목에는 저자·학회명이 뒤에 붙으므로 앞부분으로 비교한다.
-            reason = next((why for old, why in known.values() if old.startswith(key)), None)
+            reason = known[node]
+        else:
+            reason = known_titles.get(key)
         if reason:
             excluded.append({"title": item["title"], "reason": reason})
         else:
             seen.add(node)
+            if key:
+                seen_titles.add(key)
             unread.append({**item, "node_id": node})
     return unread, excluded
 
