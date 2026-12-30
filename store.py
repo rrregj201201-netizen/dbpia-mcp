@@ -98,7 +98,10 @@ def title_key(title):
 
 
 def chrome_time(value):
-    moment = datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=value or 0)
+    # 시각이 없으면(0/NULL) 1601년이 되는데, Windows의 astimezone()은 이를 처리하지 못한다.
+    if not value:
+        return ""
+    moment = datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=value)
     return moment.astimezone().strftime("%Y-%m-%d %H:%M")
 
 

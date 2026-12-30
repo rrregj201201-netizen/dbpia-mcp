@@ -51,6 +51,19 @@ class StoreTest(unittest.TestCase):
         con.close()
         self.assertEqual(len(store.get_interests()["viewed_papers"]), 1)
 
+    def test_missing_visit_time_does_not_crash(self):
+        con = sqlite3.connect(self.history)
+        con.executemany(
+            "INSERT INTO urls VALUES (?,?,?,?)",
+            [(DETAIL + "NODE112", "시각 0", 1, 0), (DETAIL + "NODE113", "시각 없음", 1, None)],
+        )
+        con.commit()
+        con.close()
+        got = [p["node_id"] for p in store.get_interests()["viewed_papers"]]
+        # 시각을 모르는 논문도 수집하되 가장 오래된 것으로 취급한다.
+        self.assertEqual(got[0], "NODE111")
+        self.assertCountEqual(got, ["NODE111", "NODE112", "NODE113"])
+
     def test_filter(self):
         got = store.filter_unread([
             {"title": "본 논문", "url": DETAIL + "NODE111&language=ko_KR"},
